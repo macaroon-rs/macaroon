@@ -1,8 +1,18 @@
 # macaroon Change Log
 
-## Version 0.3.1 - UNRELEASED (macaroon)
+## Version 0.4.0 - UNRELEASED (macaroon)
 
-Note: would increment to v0.4.0 if there are major changes.
+- Document verification semantics: satisfiers allow caveats rather than require them, and a macaroon without a caveat passes a verifier that would accept it. Add tests that pin this behaviour down.
+- Remove `ByteString` from the public API (#81). Methods that took a `ByteString` (`Macaroon::create`, `add_first_party_caveat`, `add_third_party_caveat`, `Verifier::satisfy_exact`) now take `impl AsRef<[u8]>`, so pass `&str`, `String`, `&[u8]` or `Vec<u8>` directly and drop the `.into()`. Accessors (`Macaroon::identifier`, and `predicate`, `id` and `verifier_id` on caveats) return `&[u8]`. `VerifyFunc` is now `fn(&[u8]) -> bool`.
+- `Macaroon::caveats` returns `&[Caveat]`, and `first_party_caveats` and `third_party_caveats` return `Vec<&Caveat>`, instead of cloning
+- Replace `sodiumoxide` (libsodium) with pure-Rust RustCrypto crates: `hmac` and `sha2` for HMAC-SHA256, and `crypto_secretbox` for XSalsa20-Poly1305. Signatures and third-party caveat encryption are unchanged and stay compatible with libmacaroons, pymacaroons and 0.3 tokens. The crate now builds for `wasm32-wasip1`.
+- Compare `MacaroonKey` values, and so macaroon signatures during verification, in constant time using `subtle`
+- Deprecate `initialize()`, which now does nothing. `MacaroonError::InitializationError` is no longer returned.
+- Remove `impl From<sodiumoxide::crypto::auth::hmacsha256::Key> for MacaroonKey`
+- Update `base64` to 0.23. `MacaroonError` implements `From<base64::DecodeError>`, so this changes the public API. Decoding still accepts tokens with or without padding.
+- Remove unused `env_logger` dev-dependency
+- Raise minimum required Rust version to v1.85
+- Replace the archived `actions-rs` CI actions; add fmt, docs, beta, MSRV and `cargo-llvm-cov` coverage jobs
 
 ## Version 0.3.0 - Oct 13, 2022 (macaroon)
 
