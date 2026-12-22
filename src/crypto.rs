@@ -7,6 +7,7 @@ use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use std::borrow::Borrow;
 use std::ops::{Deref, DerefMut};
+use subtle::ConstantTimeEq;
 
 /// Size of a key, and of an HMAC-SHA256 tag.
 const KEY_BYTES: usize = 32;
@@ -49,8 +50,18 @@ const KEY_GENERATOR: MacaroonKey = MacaroonKey(*b"macaroons-key-generator\0\0\0\
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct MacaroonKey([u8; KEY_BYTES]);
+
+/// Compares in constant time, so that checking a signature does not reveal through timing how
+/// many leading bytes were correct.
+impl PartialEq for MacaroonKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ct_eq(&other.0).into()
+    }
+}
+
+impl Eq for MacaroonKey {}
 
 impl AsRef<[u8; KEY_BYTES]> for MacaroonKey {
     fn as_ref(&self) -> &[u8; KEY_BYTES] {
@@ -258,5 +269,17 @@ mod test {
         assert!(decrypt_key(&key, &data[..NONCE_BYTES + 16]).is_err());
         let wrong_key: MacaroonKey = b"This is not the secret key\0\0\0\0\0\0".into();
         assert!(decrypt_key(&wrong_key, &libsodium_vector()).is_err());
+    }
+
+    #[test]
+    fn test_key_equality() {
+        let a = MacaroonKey::generate(b"a");
+        let mut b = a;
+        assert_eq!(a, b);
+        b[0] ^= 1;
+        assert_ne!(a, b);
+        let mut c = a;
+        c[31] ^= 1;
+        assert_ne!(a, c);
     }
 }
