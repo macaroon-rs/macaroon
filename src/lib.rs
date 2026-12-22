@@ -10,9 +10,10 @@
 //! evaluated locally (a "first-party caveat"), or using special macaroons ("discharge macaroons") generated
 //! by a third party (a "third-party caveat").
 //!
-//! A first-party caveat consists simply of a predicate which, when evaluated as true, authorizes the caveat.
-//! The predicate is a string which is either evaluated using strict string comparison (`satisfy_exact`),
-//! or interpreted using a provided function (`satisfy_general`).
+//! A first-party caveat is a predicate, such as `account = 12345678`. A [`Verifier`] holds a set of
+//! satisfiers that say which predicates it accepts. [`Verifier::satisfy_exact`] accepts a predicate equal
+//! to the given bytes, and [`Verifier::satisfy_general`] accepts any predicate for which the given
+//! function returns `true`.
 //!
 //! A third-party caveat consists of a location string, an identifier, and a specially-generated signing key
 //! to authenticate the generated discharge macaroons. The key and identifier is passed to the third-party
@@ -24,6 +25,28 @@
 //! using the same process as the original macaroon.
 //!
 //! The macaroon is considered authorized only if all its caveats are authorized by the above process.
+//!
+//! # Verification semantics
+//!
+//! Satisfiers describe what the verifier allows. They are not requirements. Verification succeeds when
+//! the signature is valid and every caveat in the macaroon is accepted by at least one satisfier. This
+//! matches libmacaroons and the other macaroon implementations, and it has some consequences that are
+//! easy to miss:
+//!
+//! - A satisfier that matches no caveat has no effect. Calling `satisfy_exact("account = 12345678")`
+//!   does not make the verifier reject a macaroon that lacks that caveat.
+//! - A macaroon with fewer caveats is less restricted. A macaroon with no caveats passes any verifier,
+//!   given the right key.
+//! - One satisfier accepting a caveat is enough. If a general satisfier accepts a caveat, it does not
+//!   matter that no exact satisfier matched it, or that another general satisfier rejected it.
+//!
+//! This is safe because only the holder of the root key can create a macaroon, and a caveat can be
+//! added but never removed: each caveat is chained into the signature, so removing one makes the
+//! signature invalid. If your application needs a restriction to be present, the code that mints the
+//! macaroon must add it.
+//!
+//! A general satisfier is trusted on its own, so it must return `false` for any predicate it does not
+//! fully recognise and parse.
 //!
 //! # Example
 //!
@@ -51,10 +74,11 @@
 //! // First we create the verifier
 //! let mut verifier = Verifier::default();
 //!
-//! // We assert that the account number is "12345678"
+//! // Accept the caveat "account = 12345678". This does not require the caveat to be present:
+//! // the verifier would also accept a macaroon without it.
 //! verifier.satisfy_exact("account = 12345678".into());
 //!
-//! // Now we verify the macaroon. It should return `Ok(true)` if the user is authorized
+//! // Now we verify the macaroon. It returns `Ok(())` if every caveat is satisfied
 //! match verifier.verify(&macaroon, &key, Default::default()) {
 //!     Ok(_) => println!("Macaroon verified!"),
 //!     Err(error) => println!("Error validating macaroon: {:?}", error),

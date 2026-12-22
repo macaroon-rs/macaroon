@@ -3,8 +3,20 @@ use crate::{ByteString, Caveat, Macaroon, MacaroonError, MacaroonKey, Result};
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 
+/// A general satisfier. Returns `true` if it accepts the caveat predicate.
+///
+/// It is trusted on its own: if it returns `true`, the caveat is satisfied. It
+/// must return `false` for any predicate it does not fully recognise and parse.
 pub type VerifyFunc = fn(&ByteString) -> bool;
 
+/// Verifies a macaroon and its discharges against a set of satisfiers.
+///
+/// Satisfiers say which caveat predicates are acceptable. They are not
+/// requirements: [`verify`](Verifier::verify) succeeds when every caveat in the
+/// macaroon is accepted by at least one satisfier, and satisfiers that match no
+/// caveat are ignored. A macaroon with no caveats therefore passes any
+/// verifier. See the [crate documentation](crate#verification-semantics) for
+/// why this is safe and what it means for applications.
 #[derive(Default)]
 pub struct Verifier {
     exact: BTreeSet<ByteString>,
@@ -12,6 +24,13 @@ pub struct Verifier {
 }
 
 impl Verifier {
+    /// Verifies `m` against the root `key`, using `discharges` for its
+    /// third-party caveats.
+    ///
+    /// Succeeds when the signature chain is valid, every first-party caveat
+    /// (in `m` and in each discharge) is accepted by at least one satisfier,
+    /// every third-party caveat has a matching bound discharge, and every
+    /// discharge was used.
     pub fn verify(&self, m: &Macaroon, key: &MacaroonKey, discharges: Vec<Macaroon>) -> Result<()> {
         let mut discharge_set = discharges
             .iter()
@@ -72,10 +91,18 @@ impl Verifier {
         Ok(())
     }
 
+    /// Accepts any first-party caveat whose predicate equals `b`.
+    ///
+    /// This does not require the caveat to be present. A macaroon without it
+    /// still verifies.
     pub fn satisfy_exact(&mut self, b: ByteString) {
         self.exact.insert(b);
     }
 
+    /// Accepts any first-party caveat for which `f` returns `true`.
+    ///
+    /// A caveat accepted by `f` is satisfied regardless of the exact
+    /// satisfiers and the other general satisfiers.
     pub fn satisfy_general(&mut self, f: VerifyFunc) {
         self.general.push(f)
     }
@@ -326,6 +353,91 @@ mod tests {
         assert!(matches!(
             verifier.verify(&macaroon, &root_key, vec![]),
             Err(MacaroonError::CaveatNotSatisfied(_))
+        ));
+    }
+
+    // The tests below pin down the verification semantics described in the
+    // crate docs: satisfiers allow caveats, they do not require them.
+
+    #[test]
+    fn test_exact_satisfiers_do_not_require_caveats() {
+        let key = MacaroonKey::generate(b"this is the key");
+        let mut verifier = Verifier::default();
+        verifier.satisfy_exact("account = 3735928559".into());
+        verifier.satisfy_exact("user = alice".into());
+
+        let macaroon = Macaroon::create(None, &key, "testing".into()).unwrap();
+        verifier
+            .verify(&macaroon, &key, Default::default())
+            .unwrap();
+
+        let mut macaroon = Macaroon::create(None, &key, "testing".into()).unwrap();
+        macaroon.add_first_party_caveat("user = alice".into());
+        verifier
+            .verify(&macaroon, &key, Default::default())
+            .unwrap();
+    }
+
+    #[test]
+    fn test_general_satisfier_accepts_caveat_no_exact_satisfier_matches() {
+        let key = MacaroonKey::generate(b"this is the key");
+        let mut macaroon =
+            Macaroon::create(Some("http://example.org/".into()), &key, "keyid".into()).unwrap();
+        macaroon.add_first_party_caveat("account = 3735928559".into());
+        macaroon.add_first_party_caveat("user = alice".into());
+        macaroon.add_first_party_caveat("time > 2022-01-01T00:00+0000".into());
+        let mut verifier = Verifier::default();
+        verifier.satisfy_exact("account = 3735928559".into());
+        verifier.satisfy_exact("user = alice".into());
+        // Matches no caveat, so it has no effect.
+        verifier.satisfy_exact("time > 3010-01-02T00:00+0000".into());
+        verifier.satisfy_general(after_time_verifier);
+        verifier
+            .verify(&macaroon, &key, Default::default())
+            .unwrap();
+    }
+
+    fn reject_all_verifier(_: &ByteString) -> bool {
+        false
+    }
+
+    #[test]
+    fn test_one_general_satisfier_is_enough() {
+        let key = MacaroonKey::generate(b"this is the key");
+        let mut macaroon = Macaroon::create(None, &key, "testing".into()).unwrap();
+        macaroon.add_first_party_caveat("time > 2022-01-01T00:00+0000".into());
+        let mut verifier = Verifier::default();
+        verifier.satisfy_general(reject_all_verifier);
+        verifier.satisfy_general(after_time_verifier);
+        verifier
+            .verify(&macaroon, &key, Default::default())
+            .unwrap();
+    }
+
+    #[test]
+    fn test_removing_a_caveat_invalidates_signature() {
+        let key = MacaroonKey::generate(b"this is the key");
+        let mut macaroon = Macaroon::create(None, &key, "testing".into()).unwrap();
+        macaroon.add_first_party_caveat("account = 3735928559".into());
+        macaroon.add_first_party_caveat("user = alice".into());
+        let mut verifier = Verifier::default();
+        verifier.satisfy_exact("account = 3735928559".into());
+        verifier.satisfy_exact("user = alice".into());
+
+        for i in 0..macaroon.caveats.len() {
+            let mut tampered = macaroon.clone();
+            tampered.caveats.remove(i);
+            assert!(matches!(
+                verifier.verify(&tampered, &key, Default::default()),
+                Err(MacaroonError::InvalidSignature)
+            ));
+        }
+
+        let mut tampered = macaroon.clone();
+        tampered.caveats.clear();
+        assert!(matches!(
+            verifier.verify(&tampered, &key, Default::default()),
+            Err(MacaroonError::InvalidSignature)
         ));
     }
 }
