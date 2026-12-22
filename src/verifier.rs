@@ -221,7 +221,7 @@ mod tests {
             Err(_) => return false,
         };
 
-        let format = time::format_description::parse(
+        let format = time::format_description::parse_borrowed::<1>(
             "[year]-[month]-[day]T[hour]:[minute][offset_hour sign:mandatory][offset_minute]",
         )
         .unwrap();

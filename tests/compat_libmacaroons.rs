@@ -1,7 +1,15 @@
 // Examples from libmacaroons reference implementation README:
 // https://github.com/rescrv/libmacaroons
 
-use base64;
+use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, URL_SAFE};
+use base64::engine::DecodePaddingMode;
+use base64::{alphabet, Engine};
+
+// Some reference tokens are unpadded.
+const STANDARD_ANY_PAD: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::STANDARD,
+    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
 use macaroon::{ByteString, Caveat, Format, Macaroon, MacaroonKey, Verifier};
 
 fn bytes_to_hex(bytes: &[u8]) -> String {
@@ -31,8 +39,7 @@ fn creating_macaroons() {
     );
 
     let b64_standard = "MDAxY2xvY2F0aW9uIGh0dHA6Ly9teWJhbmsvCjAwMjZpZGVudGlmaWVyIHdlIHVzZWQgb3VyIHNlY3JldCBrZXkKMDAyZnNpZ25hdHVyZSDj2eApCFJsTAA5rhURQRXZf91ovyujebNCqvD2F9BVLwo";
-    let b64_url_safe =
-        base64::encode_config(base64::decode(b64_standard).unwrap(), base64::URL_SAFE);
+    let b64_url_safe = URL_SAFE.encode(STANDARD_ANY_PAD.decode(b64_standard).unwrap());
     assert_eq!(mac.serialize(Format::V1).unwrap(), b64_url_safe);
 }
 
@@ -64,7 +71,7 @@ fn adding_caveats() {
     );
 
     // serialize and deserialize using V1
-    let mac2 = Macaroon::deserialize(&mac.serialize(Format::V1).unwrap()).unwrap();
+    let mac2 = Macaroon::deserialize(mac.serialize(Format::V1).unwrap()).unwrap();
     assert_eq!(
         bytes_to_hex(mac2.signature().as_ref()),
         "ddf553e46083e55b8d71ab822be3d8fcf21d6bf19c40d617bb9fb438934474b6"
@@ -90,9 +97,9 @@ fn check_time(caveat: &ByteString) -> bool {
 
 #[test]
 fn test_check_time() {
-    assert_eq!(check_time(&"time < 2020-01-01T00:00".into()), true);
-    assert_eq!(check_time(&"time < 2014-01-01T00:00".into()), false);
-    assert_eq!(check_time(&"account = 3735928559".into()), false);
+    assert!(check_time(&"time < 2020-01-01T00:00".into()));
+    assert!(!check_time(&"time < 2014-01-01T00:00".into()));
+    assert!(!check_time(&"account = 3735928559".into()));
 }
 
 #[test]
@@ -162,7 +169,7 @@ fn third_party_macaroons() {
 
     let caveat_key = MacaroonKey::generate(b"4; guaranteed random by a fair toss of the dice");
     mac.add_third_party_caveat(
-        "http://auth.mybank/".into(),
+        "http://auth.mybank/",
         &caveat_key,
         "this was how we remind auth of key/pred".into(),
     );
@@ -171,13 +178,13 @@ fn third_party_macaroons() {
     // "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA027FAuBYhtHwJ58FX6UlVNFtFsGxQHS7uD_w_dedwv4Jjw7UorCREw5rXbRqIKhr"
     // We don't do that here, so can't actually verify that the signatures match perfectly.
     match &mac.third_party_caveats()[0] {
-        Caveat::FirstParty(_) => assert!(false),
+        Caveat::FirstParty(_) => panic!("expected a third-party caveat"),
         Caveat::ThirdParty(tp) => {
             assert_eq!(tp.location(), "http://auth.mybank/");
             assert_eq!(tp.id(), "this was how we remind auth of key/pred".into());
             /*
             assert_eq!(tp.verifier_id(),
-                base64::decode_config("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA027FAuBYhtHwJ58FX6UlVNFtFsGxQHS7uD_w_dedwv4Jjw7UorCREw5rXbRqIKhr", base64::URL_SAFE).unwrap().into(),
+                URL_SAFE.decode("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA027FAuBYhtHwJ58FX6UlVNFtFsGxQHS7uD_w_dedwv4Jjw7UorCREw5rXbRqIKhr").unwrap().into(),
             );
             */
         }

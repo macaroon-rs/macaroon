@@ -1,5 +1,13 @@
-use base64;
 /// https://github.com/ecordell/pymacaroons/blob/master/tests/functional_tests/functional_tests.py
+use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, URL_SAFE};
+use base64::engine::DecodePaddingMode;
+use base64::{alphabet, Engine};
+
+// Some reference tokens are unpadded.
+const STANDARD_ANY_PAD: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::STANDARD,
+    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
 use macaroon::{Format, Macaroon, MacaroonError, MacaroonKey};
 
 fn bytes_to_hex(bytes: &[u8]) -> String {
@@ -53,8 +61,7 @@ fn test_serializing() {
     .unwrap();
     mac.add_first_party_caveat("test = caveat".into());
     let b64_standard = "MDAxY2xvY2F0aW9uIGh0dHA6Ly9teWJhbmsvCjAwMjZpZGVudGlmaWVyIHdlIHVzZWQgb3VyIHNlY3JldCBrZXkKMDAxNmNpZCB0ZXN0ID0gY2F2ZWF0CjAwMmZzaWduYXR1cmUgGXusegRK8zMyhluSZuJtSTvdZopmDkTYjOGpmMI9vWcK";
-    let b64_url_safe =
-        base64::encode_config(base64::decode(b64_standard).unwrap(), base64::URL_SAFE);
+    let b64_url_safe = URL_SAFE.encode(STANDARD_ANY_PAD.decode(b64_standard).unwrap());
     assert_eq!(mac.serialize(Format::V1).unwrap(), b64_url_safe);
 
     let after_v1 = Macaroon::deserialize(mac.serialize(Format::V1).unwrap()).unwrap();
@@ -68,7 +75,9 @@ fn test_serializing() {
 #[test]
 fn test_serializing_binary_id() {
     let root_key = MacaroonKey::generate(b"this is our super secret key; only we should know it");
-    let identifier = base64::decode("AK2o+q0Aq9+bONkXw7ky7HAuhCLO9hhaMMc").unwrap();
+    let identifier = STANDARD_ANY_PAD
+        .decode("AK2o+q0Aq9+bONkXw7ky7HAuhCLO9hhaMMc")
+        .unwrap();
     let mut mac = Macaroon::create(
         Some("http://mybank/".into()),
         &root_key,

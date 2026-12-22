@@ -95,22 +95,14 @@ impl CaveatBuilder {
     }
 
     pub fn build(self) -> Result<Caveat> {
-        if self.id.is_none() {
-            return Err(MacaroonError::IncompleteCaveat("no identifier found"));
+        let id = self
+            .id
+            .ok_or(MacaroonError::IncompleteCaveat("no identifier found"))?;
+        match (self.verifier_id, self.location) {
+            (None, None) => Ok(new_first_party(id)),
+            (Some(verifier_id), Some(location)) => Ok(new_third_party(id, verifier_id, &location)),
+            (None, Some(_)) => Err(MacaroonError::IncompleteCaveat("no verifier ID found")),
+            (Some(_), None) => Err(MacaroonError::IncompleteCaveat("no location found")),
         }
-        if self.verifier_id.is_none() && self.location.is_none() {
-            return Ok(new_first_party(self.id.unwrap()));
-        }
-        if self.verifier_id.is_some() && self.location.is_some() {
-            return Ok(new_third_party(
-                self.id.unwrap(),
-                self.verifier_id.unwrap(),
-                &self.location.unwrap(),
-            ));
-        }
-        if self.verifier_id.is_none() {
-            return Err(MacaroonError::IncompleteCaveat("no verifier ID found"));
-        }
-        Err(MacaroonError::IncompleteCaveat("no location found"))
     }
 }

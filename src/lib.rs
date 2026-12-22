@@ -125,11 +125,11 @@
 
 #[macro_use]
 extern crate log;
-extern crate base64;
 extern crate serde;
 extern crate serde_json;
 extern crate sodiumoxide;
 
+mod b64;
 mod caveat;
 mod crypto;
 mod error;
@@ -142,6 +142,7 @@ pub use error::MacaroonError;
 pub use serialization::Format;
 pub use verifier::{Verifier, VerifyFunc};
 
+use base64::Engine;
 use serde::de::Visitor;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
@@ -205,7 +206,7 @@ impl From<MacaroonKey> for ByteString {
 
 impl fmt::Display for ByteString {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", base64::encode(&self.0))
+        write!(f, "{}", crate::b64::STANDARD.encode(&self.0))
     }
 }
 
@@ -231,7 +232,7 @@ impl<'de> Visitor<'de> for ByteStringVisitor {
     where
         E: serde::de::Error,
     {
-        let raw = match base64::decode(value) {
+        let raw = match crate::b64::STANDARD.decode(value) {
             Ok(v) => v,
             Err(_) => return Err(E::custom("unable to base64 decode value")),
         };
@@ -261,9 +262,9 @@ fn base64_decode_flexible(b: &[u8]) -> Result<Vec<u8>> {
         ));
     }
     if b.contains(&b'_') || b.contains(&b'-') {
-        Ok(base64::decode_config(b, base64::URL_SAFE)?)
+        Ok(crate::b64::URL_SAFE.decode(b)?)
     } else {
-        Ok(base64::decode_config(b, base64::STANDARD)?)
+        Ok(crate::b64::STANDARD.decode(b)?)
     }
 }
 
@@ -620,9 +621,9 @@ mod tests {
         assert!(Macaroon::deserialize(b"NDhJe_A==").is_err());
 
         // examples that fail from fuzzing for the top-level deserialize function
-        assert!(Macaroon::deserialize(&vec![10]).is_err());
-        assert!(Macaroon::deserialize(&vec![70, 70, 102, 70]).is_err());
-        assert!(Macaroon::deserialize(&vec![2, 2, 212, 212, 212, 212]).is_err());
+        assert!(Macaroon::deserialize(vec![10]).is_err());
+        assert!(Macaroon::deserialize(vec![70, 70, 102, 70]).is_err());
+        assert!(Macaroon::deserialize(vec![2, 2, 212, 212, 212, 212]).is_err());
     }
 }
 

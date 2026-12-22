@@ -2,6 +2,7 @@ use crate::caveat::{Caveat, CaveatBuilder};
 use crate::error::MacaroonError;
 use crate::serialization::macaroon_builder::MacaroonBuilder;
 use crate::{ByteString, Macaroon, Result};
+use base64::Engine;
 use std::str;
 
 // Version 1 fields
@@ -64,7 +65,7 @@ pub fn serialize_binary(macaroon: &Macaroon) -> Result<Vec<u8>> {
 
 pub fn serialize(macaroon: &Macaroon) -> Result<String> {
     let buf = serialize_binary(macaroon)?;
-    Ok(base64::encode_config(&buf, base64::URL_SAFE))
+    Ok(crate::b64::URL_SAFE.encode(&buf))
 }
 
 struct Packet {
@@ -175,6 +176,7 @@ pub fn deserialize(data: &[u8]) -> Result<Macaroon> {
 #[cfg(test)]
 mod tests {
     use crate::{ByteString, Caveat, Macaroon, MacaroonKey};
+    use base64::Engine;
 
     #[test]
     fn test_deserialize() {
@@ -184,7 +186,7 @@ mod tests {
             40, 226, 169, 147, 1, 249, 215, 17, 198, 9, 227, 142, 247,
         ]
         .into();
-        let data = base64::decode_config(serialized, base64::URL_SAFE).unwrap();
+        let data = crate::b64::URL_SAFE.decode(serialized).unwrap();
         let macaroon = super::deserialize(&data).unwrap();
         let macaroon_lib = Macaroon::deserialize(serialized).unwrap();
         assert_eq!(macaroon, macaroon_lib);
@@ -198,7 +200,7 @@ mod tests {
             61, 191, 115, 57, 186, 97, 118, 93, 164, 189, 37, 157, 135,
         ]
         .into();
-        let data = base64::decode_config(serialized, base64::URL_SAFE).unwrap();
+        let data = crate::b64::URL_SAFE.decode(serialized).unwrap();
         let macaroon = super::deserialize(&data).unwrap();
         assert!(macaroon.location().is_some());
         assert_eq!("http://example.org/", &macaroon.location().unwrap());
@@ -220,7 +222,7 @@ mod tests {
             134, 218, 11, 168, 94, 140, 66, 169, 60, 141, 14, 18, 94, 252,
         ]
         .into();
-        let data = base64::decode(serialized).unwrap();
+        let data = crate::b64::STANDARD.decode(serialized).unwrap();
         let macaroon = super::deserialize(&data).unwrap();
         let macaroon_lib = Macaroon::deserialize(serialized).unwrap();
         assert_eq!(macaroon, macaroon_lib);
@@ -270,28 +272,19 @@ mod tests {
         assert!(super::deserialize(b"NDhJe_A==").is_err());
 
         // these failed fuzz testing for this deserializer (V1)
-        assert!(Macaroon::deserialize(&vec![70, 70, 102, 70]).is_err());
-        let tok = base64::encode_config(
-            &[97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 10],
-            base64::URL_SAFE,
-        );
-        assert!(Macaroon::deserialize(&tok.as_bytes()).is_err());
-        let tok = base64::encode_config(
-            &[
-                48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
-                48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
-                48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
-                48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 44, 125, 59, 64,
-            ],
-            base64::URL_SAFE,
-        );
-        assert!(Macaroon::deserialize(&tok.as_bytes()).is_err());
-        let tok = base64::encode_config(
-            &[
-                48, 48, 49, 48, 49, 48, 52, 48, 48, 48, 48, 48, 48, 48, 48, 32, 126, 10,
-            ],
-            base64::URL_SAFE,
-        );
-        assert!(Macaroon::deserialize(&tok.as_bytes()).is_err());
+        assert!(Macaroon::deserialize(vec![70, 70, 102, 70]).is_err());
+        let tok = crate::b64::URL_SAFE.encode([97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 10]);
+        assert!(Macaroon::deserialize(tok.as_bytes()).is_err());
+        let tok = crate::b64::URL_SAFE.encode([
+            48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+            48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+            48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+            48, 48, 48, 48, 48, 48, 48, 44, 125, 59, 64,
+        ]);
+        assert!(Macaroon::deserialize(tok.as_bytes()).is_err());
+        let tok = crate::b64::URL_SAFE.encode([
+            48, 48, 49, 48, 49, 48, 52, 48, 48, 48, 48, 48, 48, 48, 48, 32, 126, 10,
+        ]);
+        assert!(Macaroon::deserialize(tok.as_bytes()).is_err());
     }
 }

@@ -3,6 +3,7 @@ use crate::caveat::CaveatBuilder;
 use crate::error::MacaroonError;
 use crate::serialization::macaroon_builder::MacaroonBuilder;
 use crate::{ByteString, Macaroon, Result};
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json;
 use std::str;
@@ -39,10 +40,7 @@ impl Serialization {
             l64: None,
             c: Vec::new(),
             s: None,
-            s64: Some(base64::encode_config(
-                &macaroon.signature(),
-                base64::URL_SAFE,
-            )),
+            s64: Some(crate::b64::URL_SAFE.encode(macaroon.signature())),
         };
         for c in macaroon.caveats() {
             match c {
@@ -111,10 +109,7 @@ impl Macaroon {
             Some(loc) => builder.set_location(&loc),
             None => {
                 if let Some(loc) = ser.l64 {
-                    builder.set_location(&String::from_utf8(base64::decode_config(
-                        &loc,
-                        base64::URL_SAFE,
-                    )?)?)
+                    builder.set_location(&String::from_utf8(crate::b64::URL_SAFE.decode(&loc)?)?)
                 }
             }
         };
@@ -122,7 +117,7 @@ impl Macaroon {
         let raw_sig = match ser.s {
             Some(sig) => sig,
             None => match ser.s64 {
-                Some(sig) => base64::decode_config(&sig, base64::URL_SAFE)?,
+                Some(sig) => crate::b64::URL_SAFE.decode(&sig)?,
                 None => {
                     return Err(MacaroonError::DeserializationError(
                         "No signature found".into(),
@@ -156,10 +151,8 @@ impl Macaroon {
                 Some(loc) => caveat_builder.add_location(loc),
                 None => {
                     if let Some(loc64) = c.l64 {
-                        caveat_builder.add_location(String::from_utf8(base64::decode_config(
-                            &loc64,
-                            base64::URL_SAFE,
-                        )?)?)
+                        caveat_builder
+                            .add_location(String::from_utf8(crate::b64::URL_SAFE.decode(&loc64)?)?)
                     }
                 }
             };

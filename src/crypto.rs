@@ -24,7 +24,7 @@ const KEY_GENERATOR: MacaroonKey = MacaroonKey(*b"macaroons-key-generator\0\0\0\
 /// #
 /// # fn main() -> Result<(), Box<dyn Error>> {
 /// use macaroon::MacaroonKey;
-/// extern crate base64;
+/// use base64::Engine;
 ///
 /// // generate a new random key from scratch
 /// let fresh_key = MacaroonKey::generate_random();
@@ -34,7 +34,7 @@ const KEY_GENERATOR: MacaroonKey = MacaroonKey(*b"macaroons-key-generator\0\0\0\
 ///
 /// // import a base64-encoded key (eg, from a secrets vault)
 /// let mut key_bytes: [u8; 32] = [0; 32];
-/// key_bytes.copy_from_slice(&base64::decode("zV/IaqNgsWe2c22J5ilLY/d9DbxEir2z1bYBrzBemsM=")?);
+/// key_bytes.copy_from_slice(&base64::engine::general_purpose::STANDARD.decode("zV/IaqNgsWe2c22J5ilLY/d9DbxEir2z1bYBrzBemsM=")?);
 /// let secret_key: MacaroonKey = key_bytes.into();
 /// # Ok(())
 /// # }
