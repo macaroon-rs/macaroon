@@ -53,9 +53,6 @@
 //! ```rust
 //! use macaroon::{Macaroon, Verifier, MacaroonKey};
 //!
-//! // Initialize to make crypto primitives thread-safe
-//! macaroon::initialize().unwrap(); // Force panic if initialization fails
-//!
 //! // Create our key
 //! let key = MacaroonKey::generate(b"key");
 //!
@@ -127,7 +124,6 @@
 extern crate log;
 extern crate serde;
 extern crate serde_json;
-extern crate sodiumoxide;
 
 mod b64;
 mod caveat;
@@ -149,11 +145,16 @@ use std::fmt;
 
 pub type Result<T> = std::result::Result<T, MacaroonError>;
 
-/// Initializes the cryptographic libraries. Although you can use `macaroon` without
-/// calling this, the underlying random-number generator is not guaranteed to be thread-safe
-/// if you don't.
+/// Does nothing and always returns `Ok(())`.
+///
+/// Earlier versions used this to initialize libsodium. The cryptography is now pure Rust and
+/// needs no setup.
+#[deprecated(
+    since = "0.4.0",
+    note = "no longer needed; the crate needs no initialization"
+)]
 pub fn initialize() -> Result<()> {
-    sodiumoxide::init().map_err(|_| MacaroonError::InitializationError)
+    Ok(())
 }
 
 // An implementation that represents any binary data. By spec, most fields in a

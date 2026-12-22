@@ -79,9 +79,6 @@ predicate it does not fully recognise and parse.
 ```rust
 use macaroon::{Macaroon, Verifier, MacaroonKey};
 
-// Initialize to make crypto primitives thread-safe
-macaroon::initialize().unwrap(); // Force panic if initialization fails
-
 // Create our key
 let key = MacaroonKey::generate(b"key");
 

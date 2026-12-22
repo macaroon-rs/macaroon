@@ -3,8 +3,8 @@ use std::{num, str, string};
 /// Represents all of the errors that can arise when creating, deserializing, or verifying macaroons.
 #[derive(Debug)]
 pub enum MacaroonError {
-    /// Only raised by the [`initialize()`](crate::initialize) function, when there is a problem
-    /// initializing the lower-level crypto library
+    /// No longer returned. Earlier versions raised it from [`initialize()`](crate::initialize)
+    /// when libsodium failed to initialize.
     InitializationError,
 
     /// Represents a runtime error in the lower-level cryptographic library, or situations like

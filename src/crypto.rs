@@ -1,9 +1,19 @@
 use crate::error::MacaroonError;
 use crate::Result;
-use sodiumoxide::crypto::auth::hmacsha256::{authenticate, gen_key, Key, Tag};
-use sodiumoxide::crypto::secretbox;
+use crypto_secretbox::aead::rand_core::RngCore;
+use crypto_secretbox::aead::{Aead, AeadCore, KeyInit, OsRng};
+use crypto_secretbox::{Nonce, XSalsa20Poly1305};
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 use std::borrow::Borrow;
 use std::ops::{Deref, DerefMut};
+
+/// Size of a key, and of an HMAC-SHA256 tag.
+const KEY_BYTES: usize = 32;
+/// XSalsa20 nonce size, as in libsodium `crypto_secretbox`.
+const NONCE_BYTES: usize = 24;
+/// Poly1305 tag size, as in libsodium `crypto_secretbox`.
+const MAC_BYTES: usize = 16;
 
 const KEY_GENERATOR: MacaroonKey = MacaroonKey(*b"macaroons-key-generator\0\0\0\0\0\0\0\0\0");
 
@@ -40,10 +50,10 @@ const KEY_GENERATOR: MacaroonKey = MacaroonKey(*b"macaroons-key-generator\0\0\0\
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MacaroonKey([u8; sodiumoxide::crypto::auth::KEYBYTES]);
+pub struct MacaroonKey([u8; KEY_BYTES]);
 
-impl AsRef<[u8; sodiumoxide::crypto::auth::KEYBYTES]> for MacaroonKey {
-    fn as_ref(&self) -> &[u8; sodiumoxide::crypto::auth::KEYBYTES] {
+impl AsRef<[u8; KEY_BYTES]> for MacaroonKey {
+    fn as_ref(&self) -> &[u8; KEY_BYTES] {
         &self.0
     }
 }
@@ -54,8 +64,8 @@ impl AsRef<[u8]> for MacaroonKey {
     }
 }
 
-impl Borrow<[u8; sodiumoxide::crypto::auth::KEYBYTES]> for MacaroonKey {
-    fn borrow(&self) -> &[u8; sodiumoxide::crypto::auth::KEYBYTES] {
+impl Borrow<[u8; KEY_BYTES]> for MacaroonKey {
+    fn borrow(&self) -> &[u8; KEY_BYTES] {
         &self.0
     }
 }
@@ -74,22 +84,16 @@ impl DerefMut for MacaroonKey {
     }
 }
 
-impl From<Key> for MacaroonKey {
-    fn from(k: Key) -> Self {
-        MacaroonKey(k.0)
-    }
-}
-
-impl From<[u8; sodiumoxide::crypto::auth::KEYBYTES]> for MacaroonKey {
+impl From<[u8; KEY_BYTES]> for MacaroonKey {
     /// Uses bytes directly as a MacaroonKey (with no HMAC)
-    fn from(b: [u8; sodiumoxide::crypto::auth::KEYBYTES]) -> Self {
+    fn from(b: [u8; KEY_BYTES]) -> Self {
         MacaroonKey(b)
     }
 }
 
-impl From<&[u8; sodiumoxide::crypto::auth::KEYBYTES]> for MacaroonKey {
+impl From<&[u8; KEY_BYTES]> for MacaroonKey {
     /// Uses bytes directly as a MacaroonKey (with no HMAC)
-    fn from(b: &[u8; sodiumoxide::crypto::auth::KEYBYTES]) -> Self {
+    fn from(b: &[u8; KEY_BYTES]) -> Self {
         MacaroonKey(*b)
     }
 }
@@ -102,7 +106,9 @@ impl MacaroonKey {
     /// let key = MacaroonKey::generate_random();
     /// ```
     pub fn generate_random() -> Self {
-        MacaroonKey(gen_key().0)
+        let mut key = [0; KEY_BYTES];
+        OsRng.fill_bytes(&mut key);
+        MacaroonKey(key)
     }
 
     /// Use some seed data to reproducibly generate a MacaroonKey via HMAC.
@@ -126,16 +132,18 @@ fn generate_derived_key(key: &[u8]) -> MacaroonKey {
 
 pub fn hmac<T, U>(key: &T, text: &U) -> MacaroonKey
 where
-    T: AsRef<[u8; sodiumoxide::crypto::auth::KEYBYTES]> + ?Sized,
+    T: AsRef<[u8; KEY_BYTES]> + ?Sized,
     U: AsRef<[u8]> + ?Sized,
 {
-    let Tag(result_bytes) = authenticate(text.as_ref(), &Key(*key.as_ref()));
-    MacaroonKey(result_bytes)
+    let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(key.as_ref())
+        .expect("HMAC accepts keys of any length");
+    mac.update(text.as_ref());
+    MacaroonKey(mac.finalize().into_bytes().into())
 }
 
 pub fn hmac2<T, U>(key: &T, text1: &U, text2: &U) -> MacaroonKey
 where
-    T: AsRef<[u8; sodiumoxide::crypto::auth::KEYBYTES]> + ?Sized,
+    T: AsRef<[u8; KEY_BYTES]> + ?Sized,
     U: AsRef<[u8]> + ?Sized,
 {
     let MacaroonKey(tmp1) = hmac(key, text1);
@@ -144,56 +152,58 @@ where
     hmac(key, &tmp)
 }
 
+/// Encrypts `plaintext` with libsodium's `crypto_secretbox` construction
+/// (XSalsa20-Poly1305), returning `nonce || tag || ciphertext`. This is the
+/// layout libmacaroons and pymacaroons use for third-party caveat verifier IDs.
 pub fn encrypt_key<T>(key: &T, plaintext: &T) -> Vec<u8>
 where
-    T: AsRef<[u8; sodiumoxide::crypto::auth::KEYBYTES]> + ?Sized,
+    T: AsRef<[u8; KEY_BYTES]> + ?Sized,
 {
-    let nonce = secretbox::gen_nonce();
-    let encrypted = secretbox::seal(plaintext.as_ref(), &nonce, &secretbox::Key(*key.as_ref()));
-    let mut ret: Vec<u8> = Vec::new();
-    ret.extend(&nonce.0);
+    let nonce = XSalsa20Poly1305::generate_nonce(&mut OsRng);
+    seal(key.as_ref(), &nonce, plaintext.as_ref())
+}
+
+fn seal(key: &[u8; KEY_BYTES], nonce: &Nonce, plaintext: &[u8]) -> Vec<u8> {
+    let cipher = XSalsa20Poly1305::new(key.into());
+    let encrypted = cipher
+        .encrypt(nonce, plaintext)
+        .expect("XSalsa20-Poly1305 encryption of a 32-byte key cannot fail");
+    let mut ret = Vec::with_capacity(NONCE_BYTES + encrypted.len());
+    ret.extend_from_slice(nonce);
     ret.extend(encrypted);
     ret
 }
 
 pub fn decrypt_key<T, U>(key: &T, data: &U) -> Result<MacaroonKey>
 where
-    T: AsRef<[u8; sodiumoxide::crypto::auth::KEYBYTES]> + ?Sized,
+    T: AsRef<[u8; KEY_BYTES]> + ?Sized,
     U: AsRef<[u8]> + ?Sized,
 {
     let raw_data: &[u8] = data.as_ref();
-    if raw_data.len() <= secretbox::NONCEBYTES + secretbox::MACBYTES {
+    if raw_data.len() <= NONCE_BYTES + MAC_BYTES {
         error!("crypto::decrypt: Encrypted data {:?} too short", raw_data);
         return Err(MacaroonError::CryptoError("encrypted data too short"));
     }
-    let mut nonce: [u8; secretbox::NONCEBYTES] = [0; secretbox::NONCEBYTES];
-    nonce.clone_from_slice(&raw_data[..secretbox::NONCEBYTES]);
-    let mut temp: Vec<u8> = Vec::new();
-    temp.extend(&raw_data[secretbox::NONCEBYTES..]);
-    let ciphertext = temp.as_slice();
-    match secretbox::open(
-        ciphertext,
-        &secretbox::Nonce(nonce),
-        &secretbox::Key(*key.as_ref()),
-    ) {
-        Ok(plaintext) => Ok(Key::from_slice(&plaintext)
-            .ok_or(MacaroonError::CryptoError(
-                "supplied key has wrong length (expected 32 bytes)",
-            ))?
-            .into()),
-        Err(()) => {
+    let (nonce, ciphertext) = raw_data.split_at(NONCE_BYTES);
+    let cipher = XSalsa20Poly1305::new(key.as_ref().into());
+    let plaintext = cipher
+        .decrypt(Nonce::from_slice(nonce), ciphertext)
+        .map_err(|_| {
             error!(
                 "crypto::decrypt: Unknown decryption error decrypting {:?}",
                 raw_data
             );
-            Err(MacaroonError::CryptoError("failed to decrypt ciphertext"))
-        }
-    }
+            MacaroonError::CryptoError("failed to decrypt ciphertext")
+        })?;
+    let key: [u8; KEY_BYTES] = plaintext.as_slice().try_into().map_err(|_| {
+        MacaroonError::CryptoError("supplied key has wrong length (expected 32 bytes)")
+    })?;
+    Ok(MacaroonKey(key))
 }
 
 #[cfg(test)]
 mod test {
-    use super::{decrypt_key, encrypt_key, MacaroonKey};
+    use super::{decrypt_key, encrypt_key, seal, MacaroonKey, Nonce, NONCE_BYTES};
 
     #[test]
     fn test_encrypt_decrypt() {
@@ -203,5 +213,50 @@ mod test {
         let encrypted = encrypt_key(&key, &secret);
         let decrypted = decrypt_key(&key, &encrypted).unwrap();
         assert_eq!(secret, decrypted);
+    }
+
+    // Output of libsodium `crypto_secretbox_easy` (via sodiumoxide 0.2.7) for
+    // the key and plaintext below and the nonce b"0123456789abcdefghijklmn".
+    const LIBSODIUM_TAG_AND_CIPHERTEXT: &str = "0b1599a96c6595fe82de0138e18951e9f508dd12b2994cf010eb39c0af8f4d0b870deb165f62fa515b82fb4e7440423f";
+    const NONCE: &[u8; NONCE_BYTES] = b"0123456789abcdefghijklmn";
+
+    fn hex_decode(s: &str) -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn libsodium_vector() -> Vec<u8> {
+        let mut data = NONCE.to_vec();
+        data.extend(hex_decode(LIBSODIUM_TAG_AND_CIPHERTEXT));
+        data
+    }
+
+    #[test]
+    fn test_seal_matches_libsodium() {
+        let secret: MacaroonKey = b"This is my encrypted key\0\0\0\0\0\0\0\0".into();
+        let key: MacaroonKey = b"This is my secret key\0\0\0\0\0\0\0\0\0\0\0".into();
+        let sealed = seal(key.as_ref(), Nonce::from_slice(NONCE), secret.as_ref());
+        assert_eq!(sealed, libsodium_vector());
+    }
+
+    #[test]
+    fn test_decrypt_libsodium_output() {
+        let secret: MacaroonKey = b"This is my encrypted key\0\0\0\0\0\0\0\0".into();
+        let key: MacaroonKey = b"This is my secret key\0\0\0\0\0\0\0\0\0\0\0".into();
+        assert_eq!(decrypt_key(&key, &libsodium_vector()).unwrap(), secret);
+    }
+
+    #[test]
+    fn test_decrypt_rejects_tampering_and_short_input() {
+        let key: MacaroonKey = b"This is my secret key\0\0\0\0\0\0\0\0\0\0\0".into();
+        let mut data = libsodium_vector();
+        let last = data.len() - 1;
+        data[last] ^= 1;
+        assert!(decrypt_key(&key, &data).is_err());
+        assert!(decrypt_key(&key, &data[..NONCE_BYTES + 16]).is_err());
+        let wrong_key: MacaroonKey = b"This is not the secret key\0\0\0\0\0\0".into();
+        assert!(decrypt_key(&wrong_key, &libsodium_vector()).is_err());
     }
 }
