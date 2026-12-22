@@ -25,7 +25,7 @@ fn test_basic_signature() {
     let mac = Macaroon::create(
         Some("http://mybank/".into()),
         &root_key,
-        "we used our secret key".into(),
+        "we used our secret key",
     )
     .unwrap();
     assert_eq!(
@@ -40,10 +40,10 @@ fn test_first_party_caveat() {
     let mut mac = Macaroon::create(
         Some("http://mybank/".into()),
         &root_key,
-        "we used our secret key".into(),
+        "we used our secret key",
     )
     .unwrap();
-    mac.add_first_party_caveat("test = caveat".into());
+    mac.add_first_party_caveat("test = caveat");
     assert_eq!(
         bytes_to_hex(mac.signature().as_ref()),
         "197bac7a044af33332865b9266e26d493bdd668a660e44d88ce1a998c23dbd67"
@@ -56,10 +56,10 @@ fn test_serializing() {
     let mut mac = Macaroon::create(
         Some("http://mybank/".into()),
         &root_key,
-        "we used our secret key".into(),
+        "we used our secret key",
     )
     .unwrap();
-    mac.add_first_party_caveat("test = caveat".into());
+    mac.add_first_party_caveat("test = caveat");
     let b64_standard = "MDAxY2xvY2F0aW9uIGh0dHA6Ly9teWJhbmsvCjAwMjZpZGVudGlmaWVyIHdlIHVzZWQgb3VyIHNlY3JldCBrZXkKMDAxNmNpZCB0ZXN0ID0gY2F2ZWF0CjAwMmZzaWduYXR1cmUgGXusegRK8zMyhluSZuJtSTvdZopmDkTYjOGpmMI9vWcK";
     let b64_url_safe = URL_SAFE.encode(STANDARD_ANY_PAD.decode(b64_standard).unwrap());
     assert_eq!(mac.serialize(Format::V1).unwrap(), b64_url_safe);
@@ -78,13 +78,9 @@ fn test_serializing_binary_id() {
     let identifier = STANDARD_ANY_PAD
         .decode("AK2o+q0Aq9+bONkXw7ky7HAuhCLO9hhaMMc")
         .unwrap();
-    let mut mac = Macaroon::create(
-        Some("http://mybank/".into()),
-        &root_key,
-        identifier.clone().into(),
-    )
-    .unwrap();
-    mac.add_first_party_caveat("test = caveat".into());
+    let mut mac =
+        Macaroon::create(Some("http://mybank/".into()), &root_key, identifier.clone()).unwrap();
+    mac.add_first_party_caveat("test = caveat");
 
     let after_v1 = Macaroon::deserialize(mac.serialize(Format::V1).unwrap()).unwrap();
     let after_v2 = Macaroon::deserialize(mac.serialize(Format::V2).unwrap()).unwrap();
@@ -99,10 +95,10 @@ fn test_serializing_binary_id() {
         mac.identifier(),
         identifier
     );
-    assert_eq!(mac.identifier(), identifier.clone().into());
-    assert_eq!(after_v1.identifier(), identifier.clone().into());
-    assert_eq!(after_v2.identifier(), identifier.clone().into());
-    assert_eq!(after_v2json.identifier(), identifier.clone().into());
+    assert_eq!(mac.identifier(), identifier.as_slice());
+    assert_eq!(after_v1.identifier(), identifier.as_slice());
+    assert_eq!(after_v2.identifier(), identifier.as_slice());
+    assert_eq!(after_v2json.identifier(), identifier.as_slice());
 }
 
 #[test]
@@ -118,16 +114,16 @@ fn test_deserializing_invalid() {
 #[test]
 fn test_serializing_max_length_packet() {
     let root_key = MacaroonKey::generate(b"blah");
-    let mut mac = Macaroon::create(Some("test".into()), &root_key, "secret".into()).unwrap();
-    mac.add_first_party_caveat(vec![b'x'; 65526].into());
+    let mut mac = Macaroon::create(Some("test".into()), &root_key, "secret").unwrap();
+    mac.add_first_party_caveat(vec![b'x'; 65526]);
     assert!(mac.serialize(Format::V2).is_ok());
 }
 
 #[test]
 fn test_serializing_too_long_packet() {
     let root_key = MacaroonKey::generate(b"blah");
-    let mut mac = Macaroon::create(Some("test".into()), &root_key, "secret".into()).unwrap();
-    mac.add_first_party_caveat(vec![b'x'; 65527].into());
+    let mut mac = Macaroon::create(Some("test".into()), &root_key, "secret").unwrap();
+    mac.add_first_party_caveat(vec![b'x'; 65527]);
     // TODO: implement a max size check
     //assert!(mac.serialize(Format::V2).is_err());
 }

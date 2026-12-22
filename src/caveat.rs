@@ -17,8 +17,8 @@ pub struct FirstParty {
 }
 
 impl FirstParty {
-    pub fn predicate(&self) -> ByteString {
-        self.predicate.clone()
+    pub fn predicate(&self) -> &[u8] {
+        &self.predicate.0
     }
 }
 
@@ -30,11 +30,13 @@ pub struct ThirdParty {
 }
 
 impl ThirdParty {
-    pub fn id(&self) -> ByteString {
-        self.id.clone()
+    pub fn id(&self) -> &[u8] {
+        &self.id.0
     }
-    pub fn verifier_id(&self) -> ByteString {
-        self.verifier_id.clone()
+    /// The caveat key, encrypted with the signature of the macaroon at the point the caveat
+    /// was added.
+    pub fn verifier_id(&self) -> &[u8] {
+        &self.verifier_id.0
     }
     pub fn location(&self) -> String {
         self.location.clone()

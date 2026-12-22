@@ -46,15 +46,15 @@ pub fn serialize_binary(macaroon: &Macaroon) -> Result<Vec<u8>> {
     if let Some(ref location) = macaroon.location() {
         serialized.extend(serialize_as_packet(LOCATION, location.as_bytes()));
     };
-    serialized.extend(serialize_as_packet(IDENTIFIER, &macaroon.identifier().0));
+    serialized.extend(serialize_as_packet(IDENTIFIER, macaroon.identifier()));
     for c in macaroon.caveats() {
         match c {
             Caveat::FirstParty(fp) => {
-                serialized.extend(serialize_as_packet(CID, &fp.predicate().0));
+                serialized.extend(serialize_as_packet(CID, fp.predicate()));
             }
             Caveat::ThirdParty(tp) => {
-                serialized.extend(serialize_as_packet(CID, &tp.id().0));
-                serialized.extend(serialize_as_packet(VID, &tp.verifier_id().0));
+                serialized.extend(serialize_as_packet(CID, tp.id()));
+                serialized.extend(serialize_as_packet(VID, tp.verifier_id()));
                 serialized.extend(serialize_as_packet(CL, tp.location().as_bytes()))
             }
         }
@@ -175,7 +175,7 @@ pub fn deserialize(data: &[u8]) -> Result<Macaroon> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{ByteString, Caveat, Macaroon, MacaroonKey};
+    use crate::{Caveat, Macaroon, MacaroonKey};
     use base64::Engine;
 
     #[test]
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(macaroon, macaroon_lib);
         assert!(macaroon.location().is_some());
         assert_eq!("http://example.org/", &macaroon.location().unwrap());
-        assert_eq!(ByteString::from("keyid"), macaroon.identifier());
+        assert_eq!("keyid".as_bytes(), macaroon.identifier());
         assert_eq!(signature, macaroon.signature());
         serialized = "MDAyMWxvY2F0aW9uIGh0dHA6Ly9leGFtcGxlLm9yZy8KMDAxNWlkZW50aWZpZXIga2V5aWQKMDAxZGNpZCBhY2NvdW50ID0gMzczNTkyODU1OQowMDJmc2lnbmF0dXJlIPVIB_bcbt-Ivw9zBrOCJWKjYlM9v3M5umF2XaS9JZ2HCg";
         signature = [
@@ -204,13 +204,13 @@ mod tests {
         let macaroon = super::deserialize(&data).unwrap();
         assert!(macaroon.location().is_some());
         assert_eq!("http://example.org/", &macaroon.location().unwrap());
-        assert_eq!(ByteString::from("keyid"), macaroon.identifier());
+        assert_eq!("keyid".as_bytes(), macaroon.identifier());
         assert_eq!(1, macaroon.caveats().len());
         let predicate = match &macaroon.caveats()[0] {
             Caveat::FirstParty(fp) => fp.predicate(),
-            _ => ByteString::default(),
+            _ => panic!("unexpected caveat type"),
         };
-        assert_eq!(ByteString::from("account = 3735928559"), predicate);
+        assert_eq!("account = 3735928559".as_bytes(), predicate);
         assert_eq!(signature, macaroon.signature());
     }
 
@@ -228,19 +228,19 @@ mod tests {
         assert_eq!(macaroon, macaroon_lib);
         assert!(macaroon.location().is_some());
         assert_eq!("http://example.org/", &macaroon.location().unwrap());
-        assert_eq!(ByteString::from("keyid"), macaroon.identifier());
+        assert_eq!("keyid".as_bytes(), macaroon.identifier());
         assert_eq!(signature, macaroon.signature());
         assert_eq!(2, macaroon.caveats().len());
         let predicate = match &macaroon.caveats()[0] {
             Caveat::FirstParty(fp) => fp.predicate(),
-            _ => ByteString::default(),
+            _ => panic!("unexpected caveat type"),
         };
-        assert_eq!(ByteString::from("account = 3735928559"), predicate);
+        assert_eq!("account = 3735928559".as_bytes(), predicate);
         let predicate = match &macaroon.caveats()[1] {
             Caveat::FirstParty(fp) => fp.predicate(),
-            _ => ByteString::default(),
+            _ => panic!("unexpected caveat type"),
         };
-        assert_eq!(ByteString::from("user = alice"), predicate);
+        assert_eq!("user = alice".as_bytes(), predicate);
     }
 
     #[test]
@@ -248,15 +248,15 @@ mod tests {
         let mut macaroon: Macaroon = Macaroon::create(
             Some("http://example.org/".into()),
             &MacaroonKey::generate(b"my key"),
-            "keyid".into(),
+            "keyid",
         )
         .unwrap();
-        macaroon.add_first_party_caveat("account = 3735928559".into());
-        macaroon.add_first_party_caveat("user = alice".into());
+        macaroon.add_first_party_caveat("account = 3735928559");
+        macaroon.add_first_party_caveat("user = alice");
         macaroon.add_third_party_caveat(
             "https://auth.mybank.com",
             &MacaroonKey::generate(b"caveat key"),
-            "caveat".into(),
+            "caveat",
         );
         let serialized = macaroon.serialize(super::super::Format::V1).unwrap();
         let deserialized = Macaroon::deserialize(&serialized).unwrap();
